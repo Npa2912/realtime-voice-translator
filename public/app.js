@@ -1,8 +1,10 @@
+import {Group} from './group.js?v=3';
 import {icons,$,volume} from './ui.js';
-import {Player,Interpreter,capture} from './engine.js?v=2';
+import {Player,Interpreter,capture} from './engine.js?v=4';
 import {Link} from './channel.js';
+import {unpack} from './rtc.js';
 const label={vi:'Tiếng Việt',en:'English'},opp=lang=>lang==='vi'?'en':'vi';
-const keep=['from','to','mic','sample','swap','call','file','download'];
+const keep=['mic','sample','swap','call','file','download'];
 for(const id of ['download','help'])$(id).setAttribute('aria-label',$(id).textContent.trim());
 let lang='vi',session=null,historyRows=[],toastTimer,modalCancel=null;
 const fmt=t=>[Math.floor(t/60),Math.floor(t%60)].map(x=>String(x).padStart(2,'0')).join(':');
@@ -17,79 +19,21 @@ function dismiss(){const cb=modalCancel;hide();if(cb)cb()}
 $('dismiss').onclick=dismiss;$('popup').oncancel=e=>{e.preventDefault();dismiss()};
 const errMsg=e=>e?.name==='NotAllowedError'?'Trình duyệt chưa cấp quyền. Hãy cho phép thiết bị trong cài đặt trang rồi thử lại.':e?.name==='NotFoundError'?'Không thấy thiết bị. Bạn có thể nghe mẫu hoặc chọn tệp.':e?.message||String(e);
 function fail(e){notice(errMsg(e));console.warn(errMsg(e))}
-const names={vi:{male:'Quang Huy',female:'Ngọc Lan'},en:{male:'Ryan',female:'Alba'}};
-const pref=(k,defaultValue)=>{try{return localStorage.getItem('nd2.'+k)||defaultValue}catch{return defaultValue}};
-const savePref=(k,v)=>{try{localStorage.setItem('nd2.'+k,v)}catch{}};
-const choices={vi:pref('voice.vi','female')==='male'?'male':'female',en:pref('voice.en','male')==='female'?'female':'male'};
-const listening=()=>session?.link?lang:opp(lang);
-function updateVoice(){
- const l=listening();
- $('voiceLang').textContent=label[l];$('man').textContent=names[l].male;$('woman').textContent=names[l].female;
- for(const v of ['male','female'])$(v).setAttribute('aria-pressed',String(choices[l]===v));
- $('audition').disabled=!!session;
- $('audition').title='Nghe thử '+names[l][choices[l]];
-}
-function stopPreview(){
- if(replay){replay.player.close();replay.ctx.close().catch(()=>{});replay=null}
- $('audition').classList.remove('busy');if(!session)$('phase').textContent='Sẵn sàng';
-}
-for(const v of ['male','female'])$(v).onclick=()=>{
- const l=listening();
- if(choices[l]===v)return;
- choices[l]=v;savePref('voice.'+l,v);stopPreview();updateVoice();
- if(session?.started)toast('Dùng giọng '+names[l][v]+' từ cụm tiếp theo.')
-};
-function setLang(l,remember=false){
+function setLang(l){
  lang=l;$('flagA').className='flag '+l;$('flagB').className='flag '+opp(l);
- $('from').value=l;$('to').value=opp(l);updateVoice();
- if(remember)savePref('lang',l);
- $('privacy').textContent='AI chạy trên máy. Lần đầu cần tải gói dịch và giọng đã chọn.'
+ $('from').textContent=label[l];$('to').textContent=label[opp(l)];
+ $('privacy').textContent='AI chạy trên máy. Lần đầu tải khoảng '+(l==='vi'?'122':'93')+' MB cho chiều này.'
 }
-function changeLang(l){if(session)return;stopPreview();setLang(l,true);notice('')}
-$('from').onchange=()=>changeLang($('from').value);
-$('to').onchange=()=>changeLang(opp($('to').value));
-$('swap').onclick=()=>changeLang(opp(lang));
-function makePlayer(ctx,gain,onFail){
- const p=new Player(ctx,gain,onFail);
- p.gender=l=>choices[l];
- return p;
-}
-function playback(){
- if(!replay){
-   const ctx=new AudioContext({sampleRate:22050}),gain=ctx.createGain();gain.connect(ctx.destination);
-   replay={ctx,gain,player:makePlayer(ctx,gain,fail)};
- }
- replay.gain.gain.value=$('vol').value/100;return replay;
-}
-$('audition').onclick=async()=>{
- if(session)return;
- if($('audition').classList.contains('busy')){stopPreview();return}
- const l=listening(),name=names[l][choices[l]];
- let p;
- try{
-  notice('');p=playback();p.player.clear();
-  $('audition').classList.add('busy');$('phase').textContent='Đang chuẩn bị giọng '+name;
-  p.player.onprogress=n=>{if(p===replay&&!session)$('phase').textContent='Đang tải '+name+' · '+Math.round(n*100)+'%'};
-  await p.ctx.resume();
-  const sample=l==='vi'?'Xin chào, bạn có nghe rõ tôi không? Hẹn gặp bạn vào sáng mai.':'Hello, can you hear me clearly? See you tomorrow morning.';
-  const result=await p.player.say(sample,l,rate());
-  if(!result||replay!==p)return;
-  $('phase').textContent='Đang nghe '+name;
-  await new Promise(resolve=>setTimeout(resolve,1000*(result.duration+result.lag)+80))
- }catch(e){if(replay===p)fail(e)}
- finally{if(replay===p&&!session){$('audition').classList.remove('busy');$('phase').textContent='Sẵn sàng'}}
-};
 function clearLog(){
  $('rows').replaceChildren();historyRows=[];$('empty').hidden=false;$('clear').disabled=$('copy').disabled=true
 }
-
+$('swap').onclick=()=>{setLang(opp(lang));notice('')};
 $('clear').onclick=clearLog;
 $('original').onchange=()=>$('rows').classList.toggle('no-original',!$('original').checked);
 $('copy').onclick=async()=>{
  try{await navigator.clipboard.writeText(historyRows.map(x=>'['+x.time+'] '+x.source+'\n'+x.target).join('\n\n'));toast('Đã sao chép hội thoại')}catch{toast('Không thể sao chép tự động trên thiết bị này.')}
 };
 function controls(s){
- updateVoice();
  keep.forEach(id=>$(id).disabled=!!s);
  $('idle').hidden=!!s;$('active').hidden=!s;$('timer').hidden=true;$('current').textContent='';
  $('meter').hidden=!s;$('bar').style.width='0%';
@@ -98,14 +42,16 @@ function controls(s){
  $('stopText').textContent=s?.link?'Rời phòng':'Dừng';$('phase').textContent=s?'Đang chuẩn bị':'Sẵn sàng';
  $('intro').textContent=s?.link?'Bạn nói '+label[lang]+', đối phương nói '+label[opp(lang)]+'.':'Nói liên tục và nghe bản dịch theo từng cụm.';
  $('mute').classList.remove('off');$('timer').textContent='00:00';
- $('to').setAttribute('aria-label',s?.link?'Bên kia nghe':'Bạn nghe');
- if(!s){$('me').hidden=$('remote').hidden=true;$('me').srcObject=$('remote').srcObject=null}
+ if(!s){$('gallery').replaceChildren();$('me').hidden=$('remote').hidden=true;$('me').srcObject=$('remote').srcObject=null}
 }
 let replay;
 async function replayRow(msg){
  try{
    if(session?.player){session.player.clear();await session.player.say(msg.target,opp(msg.lang),rate());return}
-   playback();
+   if(!replay){
+     const ctx=new AudioContext({sampleRate:16000}),gain=ctx.createGain();gain.connect(ctx.destination);
+     replay={ctx,gain,player:new Player(ctx,gain,fail)}
+   }
    replay.player.clear();await replay.ctx.resume();replay.gain.gain.value=$('vol').value/100;
    await replay.player.say(msg.target,opp(msg.lang),rate())
  }catch(e){fail(e)}
@@ -117,7 +63,7 @@ function showRow(s,msg,them=false){
  $('empty').hidden=true;$('clear').disabled=$('copy').disabled=false;
  const row=document.createElement('div');row.className='row';
  row.innerHTML='<small><b></b><span></span></small><button class="replay" title="Nghe lại" aria-label="Nghe lại"><i data-i="vol"></i></button><div class="src"></div><div class="dst"></div>';
- row.querySelector('b').textContent=(s.link?(them?'Đối phương · ':'Bạn · '):'')+label[msg.lang]+' → '+label[opp(msg.lang)];
+ row.querySelector('b').textContent=(s.link?(them?(msg.speaker||'Đối phương')+' · ':'Bạn · '):'')+label[msg.lang]+' → '+label[opp(msg.lang)];
  row.querySelector('b').classList.toggle('them',them);
  row.querySelector('span').textContent=time;row.querySelector('.src').textContent=msg.source;
  row.querySelector('.dst').textContent=msg.target;row.querySelector('button').onclick=()=>replayRow(msg);
@@ -125,7 +71,7 @@ function showRow(s,msg,them=false){
  if(historyRows.length>300){historyRows.shift();$('rows').firstChild.remove()}
  if(end||historyRows.length===1)panel.scrollTop=panel.scrollHeight;
  if(!s.link||them){
-   s.player.say(msg.target,opp(msg.lang),rate()).catch(e=>{if(s===session)fail(e)})
+   s.player.say(them&&msg.lang===lang?msg.source:msg.target,them?lang:opp(msg.lang),rate()).catch(e=>{if(s===session)fail(e)})
  }
 }
 function rate(){return Math.round(186*Number($('speed').value))}
@@ -145,25 +91,18 @@ function finish(s=session,done=false){
 $('stop').onclick=()=>finish();
 function newSession(type){
  if(session)finish();
- stopPreview()
+ if(replay){replay.player.close();replay.ctx.close();replay=null}
  if(!window.isSecureContext||!window.AudioWorkletNode||!window.WebAssembly)throw Error('Hãy mở trang bằng HTTPS hoặc localhost trong Chrome hay Edge bản mới.');
  const ctx=new AudioContext({sampleRate:16000,latencyHint:'interactive'});
  const s=session={type,ctx,gain:ctx.createGain(),muted:false};
  s.ctx.resume().catch(e=>{if(session===s)fail(e)});
  s.meter=ctx.createAnalyser();s.meter.fftSize=4096;
  s.gain.connect(s.meter);s.meter.connect(ctx.destination);s.gain.gain.value=Number($('vol').value)/100;
- s.player=makePlayer(ctx,s.gain,e=>{if(session===s)fail(e)});
+ s.player=new Player(ctx,s.gain,e=>{if(session===s)fail(e)});
  clearLog();notice('');return s
 }
 async function prepare(s){
  const playerLang=s.link?lang:opp(lang);
- let vp=0,ap=0;
- const progress=()=>{
-   if(s!==session||s.prepared)return;
-   const pct=Math.floor((vp*.18+ap*.82)*100);
-   $('bar').style.width=pct+'%';$('phase').textContent=pct===100?'Đang khởi động AI':'Đang nạp AI · '+pct+'%';
- };
- s.player.onprogress=n=>{vp=n;progress()};
  const warm=s.player.render(playerLang==='vi'?'Xin chào':'Hello',playerLang);
  const e=s.engine=new Interpreter(lang,msg=>{
   if(s!==session)return;
@@ -172,11 +111,11 @@ async function prepare(s){
  },partial=>{if(s===session)$('current').textContent=partial},error=>{if(s===session)fail(error)});
  await Promise.all([warm,e.load((done,total)=>{
    if(s!==session)return;
-   ap=done/total;progress();
+   const pct=Math.floor(done/total*100);
+   $('bar').style.width=pct+'%';$('phase').textContent=pct===100?'Đang khởi động AI':'Đang nạp gói dịch · '+pct+'%';
  })]);
  if(s!==session)return;
  $('meter').hidden=true;s.prepared=true;
- s.player.onprogress=n=>{if(session===s&&n<1)$('phase').textContent='Đang nạp giọng · '+Math.round(100*n)+'%';else if(session===s)$('phase').textContent=s.stream?(s.link?'Đã kết nối':'Đang nghe'):'Đang dịch'};
 }
 async function microphone(s){
  if(!navigator.mediaDevices?.getUserMedia)throw Error('Trình duyệt không hỗ trợ mic. Thử mở bằng Chrome hoặc Edge.');
@@ -187,7 +126,7 @@ async function microphone(s){
 }
 function waitDone(s){
  if(s.wait)return;
- const check=()=>{
+const check=()=>{
    if(session!==s)return;
    if(s.player.pending.size||s.player.next>s.ctx.currentTime){s.wait=setTimeout(check,400);return}
    $('phase').textContent='Đã dịch xong';clearInterval(s.timer)
@@ -199,7 +138,7 @@ function run(s){
  s.started=true;
  const isMic=!!s.stream;
  $('phase').textContent=isMic?(s.link?'Đã kết nối':'Đang nghe'):'Đang dịch';
- $('mute').hidden=!isMic;$('camera').hidden=!s.link||s.link.sameTab||s.link.relay;
+ $('mute').hidden=!isMic;$('camera').hidden=!s.link||s.link.sameTab;
  $('timer').hidden=false;
  s.start=s.ctx.currentTime;
  const buf=new Float32Array(s.meter.fftSize);
@@ -222,7 +161,7 @@ async function attach(s){
    if(s!==session||!s.started||s.muted)return;
    let z=0;for(const x of d)z+=x*x;
    volume(Math.sqrt(z/d.length));s.engine.feed(d)
- });s.attached=true;
+ },s.stream?s.gain:null);s.attached=true;
 }
 function original(s){
  $('sound').hidden=false;
@@ -297,46 +236,148 @@ $('camera').onclick=async()=>{
  }catch(e){s.video?.stop();s.video=null;fail(e)}
 };
 const menu=(id,icon,title,desc)=>'<button class="menu" id="'+id+'"><i data-i="'+icon+'"></i><div>'+title+'<small>'+desc+'</small></div></button>';
-function roomMenu(error=''){
- popup('Gọi hai người','<div class="gate">'+
-   menu('host','people','Tạo phòng','Bạn nói '+label[lang]+'. Người kia nói '+label[opp(lang)]+'.')+
-   '<label for="code">Tham gia bằng mã phòng</label><div class="joinbox"><input id="code" placeholder="Mã 6 số" inputmode="numeric" maxlength="6" autocomplete="off" aria-label="Mã phòng 6 số"><button class="accent" id="join">Vào phòng</button></div><small>Nhập đủ 6 số để tự vào phòng.</small><div class="error" id="roomError" hidden></div></div>'+
-   '<p class="secondarynote">Sau khi ghép phòng, chọn micro hoặc đoạn thu mẫu. Camera mặc định tắt. Nếu không kết nối trực tiếp được, hai bên vẫn có thể nghe dịch qua kênh chuyển tiếp văn bản đã mã hóa.</p>');
- if(error){$('roomError').hidden=false;$('roomError').textContent=error}
- $('host').onclick=()=>enter(null);
+function groupMenu(error=''){
+ popup('Gọi nhóm',menu('host','people','Tạo phòng','Lấy mã 6 số để mời mọi người.')+
+  '<div class="joinField"><label for="code">Hoặc nhập mã phòng</label><input type="text" id="code" placeholder="000000" autocomplete="off" inputmode="numeric" maxlength="6" aria-label="Mã phòng 6 số"><small>Nhập đủ 6 số để tự vào phòng chờ.</small></div><div id="error" class="error" hidden></div>');
+ $('host').onclick=()=>joinGroup(null);
  const input=$('code');
- const join=()=>{if(!/^\d{6}$/.test(input.value)){$('roomError').textContent='Vui lòng nhập đủ 6 số.';$('roomError').hidden=false;input.focus();return}enter(input.value)};
- $('join').onclick=join;
- input.oninput=()=>{input.value=input.value.replace(/\D/g,'').slice(0,6);if(input.value.length===6)join()};
- input.onkeydown=e=>{if(e.key==='Enter')join()};
- input.onpaste=e=>{const value=e.clipboardData.getData('text').replace(/\D/g,'');if(value.length===6){e.preventDefault();input.value=value;join()}}
+ input.oninput=()=>{input.value=input.value.replace(/[^0-9]/g,'').slice(0,6);if(input.value.length===6)joinGroup(input.value)};
+ input.onpaste=e=>{const digits=e.clipboardData.getData('text').replace(/\D/g,'');if(digits.length===6){e.preventDefault();joinGroup(digits)}};
+ if(error)panelError(error)
 }
-$('call').onclick=()=>roomMenu();
-function showCode(s,code){
- if(s!==session)return;
- popup('Mã phòng của bạn','<div id="roomcode"></div><p>Gửi 6 số này cho người bạn muốn gọi. Giữ trang này mở trong khi chờ. Mã dùng một lần và hết hạn sau 5 phút.</p><button class="accent full" id="copyCode"><i data-i="copy"></i>Sao chép mã</button><button id="tab" class="secondary full">Mở tab thứ hai để thử</button>',()=>finish(s));
- $('roomcode').textContent=code;
- $('copyCode').onclick=async()=>{try{await navigator.clipboard.writeText(code);if($('copyCode'))$('copyCode').textContent='Đã sao chép mã'}catch{const range=document.createRange();range.selectNodeContents($('roomcode'));getSelection().removeAllRanges();getSelection().addRange(range)}};
- $('tab').onclick=()=>window.open(location.pathname+'#'+code,'_blank','noopener');
- $('phase').textContent='Đang đợi người thứ hai';
+function lobby(s,members){
+ if(s!==session||s.link.live)return;
+ const group=s.link;
+ if(!$('roster')){
+  popup('Phòng chờ','<div class="codeStrip"><div><small>Mã phòng</small><strong id="roomCode"></strong></div><button class="secondary" id="copyRoom"><i data-i="copy"></i>Sao chép</button></div>'+
+   '<p id="waitingText" role="status"></p><div id="roster"></div>'+
+   '<div class="setup" style="grid-template-columns:1fr"><label>Bạn nói<select id="speech"><option value="vi">Tiếng Việt</option><option value="en">English</option></select></label></div>'+
+   '<small class="roomTip">Micro chỉ bật sau khi chủ phòng bắt đầu và bạn đã cấp quyền.</small>'+
+   (group.host?'<button id="startRoom" class="accent full" disabled>Bắt đầu</button>':'')+
+   '<button class="secondary full" id="exitRoom">Rời phòng</button><div class="error" id="error" hidden></div>',()=>finish(s));
+  $('roomCode').textContent=group.code;
+  $('copyRoom').onclick=async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText(group.code);b.textContent='Đã sao chép'}catch{const range=document.createRange();range.selectNodeContents($('roomCode'));getSelection().removeAllRanges();getSelection().addRange(range)}};
+  $('exitRoom').onclick=()=>finish(s);
+  $('speech').onchange=async e=>{
+   const input=e.target;input.disabled=true;
+   try{await group.api('language',{lang:input.value})}catch(e){if(s===session&&!group.live)panelError(e)}
+   finally{input.disabled=false}
+  };
+  if(group.host)$('startRoom').onclick=async e=>{
+   if(s.startRequested)return;
+   const b=e.currentTarget;s.startRequested=true;b.disabled=true;b.textContent='Đang bắt đầu…';
+   try{await group.api('start')}catch(e){if(session===s&&!group.live){s.startRequested=false;b.disabled=false;b.textContent='Bắt đầu';panelError(e)}}
+  };
+  $('phase').textContent='Phòng chờ'
+ }
+ if(!$('speech').disabled&&document.activeElement!==$('speech'))$('speech').value=group.lang;
+ const signature=members.map(p=>p.uid+p.lang).join();
+ if(signature===s.members)return;
+ s.members=signature;
+ const n=members.length;
+ $('waitingText').textContent=n+'/6 người · '+(group.host?n===1?'Đang chờ người tham gia':'Bắt đầu khi mọi người đã đủ mặt':'Đang chờ chủ phòng bắt đầu');
+ if(group.host)$('startRoom').disabled=n<2||!!s.startRequested;
+ $('roster').replaceChildren(...members.map((m,i)=>{
+  const row=document.createElement('div'),title=document.createElement('b'),sub=document.createElement('span');
+  title.textContent=(i?'Khách '+i:'Chủ phòng')+(m.uid===group.uid?' (bạn)':'');
+  sub.textContent=label[m.lang];row.append(title,sub);return row
+ }))
 }
-async function enter(code){
+async function startGroup(s){
+ if(session!==s)return;
+ setLang(s.link.lang);hide();controls(s);$('phase').textContent='Chờ quyền micro';
+ try{
+  s.ctx.resume().catch(fail);
+  await microphone(s);
+  if(s!==session)return;
+  await prepare(s);if(s!==session)return;
+  await attach(s);if(s!==session)return;
+  $('phase').textContent='Chờ mọi người sẵn sàng';
+  await s.link.api('ready')
+ }catch(e){if(s===session){finish(s);fail(e)}}
+}
+async function joinGroup(code){
  if(session)return;
  hide();let s;
  try{
+  s=newSession('call');s.queue=[];
+  s.link=new Group(lang,{
+   lobby:members=>lobby(s,members),
+   open:()=>startGroup(s),
+   ready:()=>{if(session!==s)return;s.remoteReady=true;run(s);for(const m of s.queue)showRow(s,m,true);s.queue=[]},
+   count:n=>{if(session===s)$('intro').textContent='Phòng '+s.link.code+' · '+n+' người · Bạn nói '+label[lang]},
+   chunk:m=>{if(s!==session)return;if(s.started)showRow(s,m,true);else if(s.queue.length<60)s.queue.push(m)},
+   done:()=>{s.remoteDone=true;if(s.localDone)waitDone(s)},
+   camera:(p,on)=>{
+    if(s!==session)return;
+    if(!on||!p.track){p.el?.remove();p.el=null;return}
+    if(!p.el){const v=p.el=document.createElement('video');v.autoplay=v.playsInline=v.muted=true;v.title=p.name;$('gallery').append(v)}
+    p.el.srcObject=new MediaStream([p.track])
+   },
+   drop:p=>{p.el?.remove();if(session===s)toast(p.name+' đã rời phòng.')},
+   leave:reason=>{if(session===s){finish(s);toast(reason)}},fail:e=>{if(session===s)fail(e)}
+  });
+  controls(s);$('meter').hidden=true;
+  popup(code?'Đang vào phòng chờ':'Đang tạo phòng','<progress></progress>',()=>finish(s));
+  await s.link.begin(code)
+ }catch(e){if(s&&s!==session)return;finish(s);groupMenu(e)}
+}
+
+const check='<label class="switch"><input id="stun" type="checkbox"><span></span>Khác mạng · dùng STUN của Cloudflare</label>';
+const pasteBox=(label,btn)=>'<p>'+label+'</p><textarea id="response" aria-label="'+label+'" placeholder="Dán vào đây" rows="2"></textarea><button id="submit" class="accent full">'+btn+'</button><div id="error" class="error" hidden></div>';
+function panelError(e){if($('error')){$('error').hidden=false;$('error').textContent=errMsg(e)}else fail(e)}
+const offline=/^(localhost|127\.0\.0\.1)$/.test(location.hostname)&&location.port==='8098';
+$('call').onclick=()=>{
+ if(!offline)return groupMenu();
+ popup('Gọi hai người',menu('host','people','Tạo phòng','Tôi nói '+label[lang]+', người kia nói '+label[opp(lang)])+menu('join','link','Nhập lời mời','Mở hoặc dán liên kết đã nhận.')+check+'<p>Hai máy gửi bản dịch trực tiếp cho nhau. Camera mặc định tắt. Có thể thử bằng hai tab cùng trình duyệt.</p>');
+ $('host').onclick=()=>enter(null,$('stun').checked);
+ $('join').onclick=()=>{
+  const remote=$('stun').checked;popup('Tham gia phòng',pasteBox('Liên kết mời','Kiểm tra lời mời'));
+  $('submit').onclick=()=>unpack($('response').value).then(d=>confirmJoin(d,remote)).catch(panelError)
+ }
+};
+function confirmJoin(d,stun=false){
+ if(d.type!=='offer')throw Error('Hãy mở liên kết mời của người tạo phòng.');
+ setLang(opp(d.lang));
+ popup('Bạn được mời gọi', '<p>Bạn nói <b>'+label[lang]+'</b>. Đối phương nói <b>'+label[d.lang]+'</b>. Chỉ tham gia nếu bạn biết người gửi.</p>'+check+'<p>Phòng sẽ xin quyền mic sau khi kết nối. Có thể bật camera trong cuộc gọi.</p><button id="joinNow" class="accent full">Tham gia</button>');
+ $('stun').checked=stun;$('joinNow').onclick=()=>enter(d,$('stun').checked)
+}
+function sharePanel(s,code,host){
+ const route=s.link.hasRoute;
+ popup(host?'Mời người thứ hai':'Gửi mã phản hồi', '<p>'+(host?'Gửi liên kết này cho người kia, giữ trang này mở rồi dán mã họ gửi lại.':'Sao chép mã và gửi lại cho người tạo phòng. Giữ trang này mở.')+'</p>'+
+ '<textarea id="share" aria-label="Thông tin ghép phòng" rows="2" readonly></textarea><button class="secondary full" id="copyLink"><i data-i="copy"></i>'+(host?'Sao chép liên kết':'Sao chép mã')+'</button>'+
+ (host?'<button id="tab" class="secondary full">Mở tab thứ hai để thử</button>':'')+(!route?'<div class="error">Mạng này chưa có đường kết nối WebRTC. Bạn vẫn thử được trên hai tab cùng trình duyệt.</div>':'')+
+ (host?pasteBox('Mã phản hồi','Kết nối'):'<p>Đang chờ người tạo phòng…</p>'),()=>finish(s));
+ $('share').value=code;
+ $('copyLink').onclick=async()=>{
+   try{await navigator.clipboard.writeText(code);$('copyLink').textContent='Đã sao chép'}catch{$('share').select();$('copyLink').textContent='Nhấn Ctrl+C để sao chép'}
+ };
+ if(host){
+   $('tab').onclick=()=>window.open(code,'_blank','noopener');
+   $('submit').onclick=async()=>{
+     try{
+       await s.link.connect($('response').value);
+       if(session===s&&$('submit')){$('submit').textContent='Đang kết nối…';$('submit').disabled=true}
+     }catch(e){panelError(e)}
+   }
+ }
+}
+async function enter(d,stun){
+ hide();
+ let s;
+ try{
    s=newSession('call');
    s.link=new Link(lang,{
-    lang:l=>{if(s===session){setLang(l);controls(s)}},
-    room:c=>showCode(s,c),
-    track:t=>{if(s===session)$('remote').srcObject=new MediaStream([t])},
-    camera:value=>{if(s===session)$('remote').hidden=!value},
-    leave:()=>{if(session===s){finish(s);toast('Người kia đã rời phòng hoặc mất kết nối.')}},fail:e=>{if(s===session)fail(e)},
+    track:t=>{$('remote').srcObject=new MediaStream([t])},
+    camera:value=>{$('remote').hidden=!value},
+    leave:()=>{if(session===s){finish(s);toast('Người kia đã rời phòng.')}},
+    fail:e=>{if(session===s)panelError(e)},
     chunk:m=>showRow(s,m,true),
     ready:()=>{s.remoteReady=true;run(s)},
     done:()=>{s.remoteDone=true;if(s.localDone)waitDone(s)},
-    open:(local,relay)=>{
+    open:async local=>{
       if(s!==session)return;
-      hide();$('phase').textContent='Đã vào phòng';
+      hide();$('phase').textContent='Đã ghép phòng';
       $('meter').hidden=false;
       const start=async file=>{
         hide();s.ctx.resume().catch(fail);
@@ -349,29 +390,25 @@ async function enter(code){
          await attach(s);s.link.send({type:'ready'});$('phase').textContent='Đợi người kia sẵn sàng';run(s)
         }catch(e){if(session===s){finish(s);fail(e)}}
       };
-      popup('Đã vào phòng '+s.link.code,'<p>Bạn nói và nghe '+label[lang]+'. Người kia nói và nghe '+label[opp(lang)]+'.</p>'+
-      '<div class="inroom"><label for="roomVoice">Giọng bạn nghe</label><select id="roomVoice"><option value="male">Nam · '+names[lang].male+'</option><option value="female">Nữ · '+names[lang].female+'</option></select></div>'+
-      menu('live','mic','Dùng micro','Dùng tai nghe để tránh tiếng vọng.')+menu('clip','play','Dùng đoạn thu mẫu','Thử phiên dịch hai chiều mà không bật micro.')+
-      '<p class="secondarynote">'+(local?'Hai tab cùng máy. Camera chỉ dùng giữa hai máy.':relay?'Đang chuyển tiếp văn bản đã mã hóa do mạng chặn kết nối trực tiếp. Camera tạm tắt.':'Kết nối trực tiếp giữa hai máy.')+'</p>',()=>finish(s));
-      $('roomVoice').value=choices[lang];$('roomVoice').onchange=()=>{$($('roomVoice').value).click()};
+      popup(local?'Hai tab đã ghép':'Đã kết nối trực tiếp','<p>Bạn nói '+label[lang]+'. Bạn sẽ nghe bản dịch từ '+label[opp(lang)]+'.</p>'+menu('live','mic','Dùng micro','Nên dùng tai nghe để tránh tiếng vọng.')+menu('clip','play','Dùng đoạn thu mẫu','Gửi lời dịch từ tệp tiếng nói có sẵn.'),()=>finish(s));
       $('live').onclick=()=>start(false);$('clip').onclick=()=>start(true)
     }
    });
-   controls(s);$('phase').textContent=code?'Đang vào phòng':'Đang tạo phòng';$('meter').hidden=true;
-   popup(code?'Đang vào phòng':'Đang tạo phòng','<p>Đang kết nối hai thiết bị…</p><progress></progress>',()=>finish(s));
-   await s.link.begin(code)
- }catch(e){if(s&&s!==session)return;finish(s);roomMenu(errMsg(e))}
+   controls(s);$('phase').textContent='Đang tạo kết nối';$('meter').hidden=true;
+   const code=await s.link.begin(d,stun);
+   if(s===session&&!s.link.live&&code)sharePanel(s,code,!d)
+ }catch(e){if(s&&s!==session)return;finish(s);fail(e)}
 }
-$('help').onclick=()=>popup('Dùng Nhịp Đôi Live','<ol><li>Chọn <b>Bạn nói</b> hoặc <b>Bạn nghe</b>. Hai ngôn ngữ tự đổi chỗ. Nút ở giữa cũng đổi chiều dịch.</li><li>Chọn Nam hoặc Nữ, bấm nút phát bên cạnh để nghe thử. Bấm <b>Nghe mẫu</b> để dịch tệp mẫu, hoặc <b>Bắt đầu nói</b> để bật mic.</li><li>Trong <b>Gọi hai người</b>, tạo phòng rồi gửi mã 6 số. Máy còn lại mở cùng trang và nhập mã. Ngôn ngữ người tham gia tự đổi sang chiều ngược lại.</li><li>Hai bên đã ở trong phòng có thể chọn nguồn âm thanh và giọng mình nghe. Bạn sẽ nghe lời người kia dịch sang tiếng bạn nói. Hãy dùng tai nghe.</li></ol><p>Mic thu cả lời nói nhỏ. Sau khi nhận dạng, ứng dụng bỏ tiếng đệm và âm chưa thành từ, vẫn giữ câu trả lời ngắn như “có” hay “không”. Giọng yếu, số, tên riêng và cụm thiếu ngữ cảnh vẫn có thể bị nhận sai.</p><p>Web dùng STUN của Cloudflare để thử kết nối trực tiếp. Khi mạng chặn, văn bản gốc và bản dịch được mã hóa rồi chuyển tiếp tạm thời, không có video. Ứng dụng không gửi âm thanh mic lên máy chủ. Chỉ chia sẻ mã với người bạn biết.</p>');
+$('help').onclick=()=>popup('Dùng Nhịp Đôi', '<ol><li>Chọn chiều dịch bằng nút đổi ngôn ngữ. Bấm <b>Nghe mẫu</b> để thử với một đoạn ghi âm thật, hoặc <b>Bắt đầu nói</b> để dùng mic.</li><li>Nói tự nhiên và dùng tai nghe. Phần mềm đọc từng cụm khi bạn vẫn đang nói. Cụm ngắn, số và tên riêng có thể bị sai.</li><li>Chọn <b>Gọi nhóm → Tạo phòng</b> rồi gửi mã 6 số. Người khác nhập mã để vào phòng chờ. Chọn tiếng mình nói trong khi chờ. Phòng nhóm chỉ dùng micro. Chỉ chủ phòng được bấm <b>Bắt đầu</b>. Phòng tối đa 6 người, khóa khi bắt đầu và đóng khi chủ phòng rời đi.</li></ol><p>Mỗi máy tự dịch và chỉ gửi văn bản gốc, bản dịch và video nếu bật. Camera cần kết nối trực tiếp. Nếu mạng chặn kết nối trực tiếp, văn bản được mã hóa và chuyển tiếp tạm thời. Chỉ chia sẻ mã với người bạn tin tưởng.</p><p>Nhịp Đôi không lưu hội thoại sau khi tải lại trang. Bạn có thể sao chép tối đa 300 cụm gần nhất. Dùng Chrome hoặc Edge trên máy tính để có trải nghiệm tốt nhất.</p>');
 $('download').onclick=()=>{
- popup('Giữ bản dùng ngoại tuyến','<p>Tải web và cả hai gói ngôn ngữ cùng bốn giọng đọc thành một tệp ZIP khoảng 280 MB. Phòng mã 6 số cần bản trực tuyến. Sau khi giải nén, mở hướng dẫn đi kèm để chạy trên máy cá nhân.</p><p>Chế độ thử mic và dịch tệp chạy được khi mất mạng. Gọi giữa hai máy vẫn cần đường truyền.</p><button class="accent full" id="save">Tải bản đầy đủ</button><progress id="zipprogress" max="100" hidden></progress><div id="error" hidden class="error"></div>');
+ popup('Giữ bản dùng ngoại tuyến','<p>Tải web và cả hai gói ngôn ngữ thành một tệp ZIP khoảng 200 MB. Sau khi giải nén, mở hướng dẫn đi kèm để chạy trên máy cá nhân.</p><p>Chế độ thử mic và dịch tệp chạy được khi mất mạng. Gọi giữa hai máy vẫn cần đường truyền.</p><button class="accent full" id="save">Tải bản đầy đủ</button><progress id="zipprogress" max="100" hidden></progress><div id="error" hidden class="error"></div>');
  $('save').onclick=async()=>{
    const b=$('save'),p=$('zipprogress');b.disabled=true;p.hidden=false;
    try{const {archive}=await import('./save.js');await archive(v=>{p.value=v;b.textContent='Đang đóng gói · '+v+'%'});b.textContent='Tải lại bản đầy đủ'}
    catch(e){panelError(e);b.textContent='Thử lại'}finally{b.disabled=false}
  }
 };
-function invitation(){const code=location.hash.slice(1);if(!/^\d{6}$/.test(code)||session)return;history.replaceState(null,'',location.pathname);enter(code)}
+function invitation(){const code=location.hash.slice(1);if(!code||session)return;if(/^\d{6}$/.test(code)){history.replaceState(null,'',location.pathname);return joinGroup(code)}if(!offline)return;history.replaceState(null,'',location.pathname);unpack(code).then(d=>confirmJoin(d)).catch(fail)}
 window.addEventListener('hashchange',invitation);
-setLang(pref('lang','vi')==='en'?'en':'vi');invitation();
-window.addEventListener('pagehide',()=>{finish();stopPreview()});
+if(offline)$('call').lastChild.textContent=' Gọi hai người';setLang('vi');invitation();
+window.addEventListener('pagehide',()=>{finish();replay?.ctx.close()});

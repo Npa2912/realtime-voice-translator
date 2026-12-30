@@ -20,10 +20,7 @@ self.memPaths={
 importScripts('./lib/sherpa.js','./lib/sherpa-api.js');
 let recognizer,stream,current='';
 async function init(parts){
- const response=await fetch(new URL('./lib/sherpa-wasm.bin',location.href));
- if(!response.ok)throw Error('Không tải được bộ nhận dạng tiếng Việt.');
- const wasmBinary=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
- const M=await Module({wasmBinary:new Uint8Array(wasmBinary),locateFile:name=>new URL('./lib/'+name,location.href).href});
+ const M=await Module({locateFile:name=>new URL('./lib/'+name,location.href).href});
  const paths=[];
  for(const name of ['encoder','decoder','joiner','tokens']){
    const p='/'+name+(name==='tokens'?'.txt':'.onnx');
@@ -35,7 +32,7 @@ async function init(parts){
  recognizer=createOnlineRecognizer(M,{
   featConfig:{sampleRate:16000,featureDim:80},
   modelConfig:{transducer:{encoder:paths[0],decoder:paths[1],joiner:paths[2]},tokens:paths[3],debug:0,numThreads:1,provider:'cpu',modelType:'zipformer2'},
-  decodingMethod:'greedy_search',enableEndpoint:1,rule1MinTrailingSilence:2.4,rule2MinTrailingSilence:.68,rule3MinUtteranceLength:55
+  decodingMethod:'greedy_search',enableEndpoint:1,rule1MinTrailingSilence:2.4,rule2MinTrailingSilence:.55,rule3MinUtteranceLength:55
  });
  paths.forEach(p=>M.FS.unlink(p));
  stream=recognizer.createStream();

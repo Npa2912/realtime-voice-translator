@@ -1,0 +1,22 @@
+import {MicFilter,meaningful} from '../public/mic.js';
+import assert from 'node:assert/strict';
+const frame=fn=>Float32Array.from({length:1280},(_,i)=>fn(i));
+const rms=a=>Math.sqrt(a.reduce((s,x)=>s+x*x,0)/a.length);
+const filter=new MicFilter(),silent=frame(()=>0);
+const quiet=frame(i=>.0007*Math.sin(i*.154));
+for(let t=0;t<20;t++)filter.process(silent.slice(),silent);
+assert(rms(filter.process(quiet.slice(),silent))>.98*rms(quiet));
+const hum=frame(i=>.0002*Math.cos(i*.09));
+let steady;
+for(let t=0;t<450;t++)steady=filter.process(hum.slice(),silent);
+const ratio=rms(steady)/rms(hum);assert(ratio>.70&&ratio<.77);
+let seed=123;
+const sound=frame(()=>.11*((seed=seed*16807%2147483647)/2147483647-.5));
+const echo=frame(i=>i<236?0:.24*sound[i-236]);
+const clean=new MicFilter().process(echo.slice(),sound);
+assert(rms(clean)<rms(echo)*.02);
+const together=new MicFilter().process(frame(i=>echo[i]+quiet[i]),sound);
+assert(rms(frame(i=>together[i]-quiet[i]))<.12*rms(quiet));
+for(const t of ['ờ','à ờ','um','[noise]','...','ừm','uh'])assert.equal(meaningful(t),'');
+for(const t of ['có','ừ','không','yes','no','đúng rồi','a','0'])assert.equal(meaningful(t),t);
+console.log('Mic tests OK. Steady gain:',ratio,'quiet voice kept under echo:',rms(together)/rms(quiet))

@@ -11,7 +11,7 @@ export function makePeer(stun=false){
 }
 export async function localSDP(pc,answer=false){
  await pc.setLocalDescription(answer?await pc.createAnswer():await pc.createOffer());
- await waitFor(()=>pc.iceGatheringState==='complete',3400).catch(()=>{});
+ await waitFor(()=>pc.iceGatheringState==='complete',12000).catch(()=>{});
  return pc.localDescription;
 }
 export async function pack(sdp,lang,id){

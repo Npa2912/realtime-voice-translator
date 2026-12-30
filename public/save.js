@@ -6,7 +6,7 @@ export async function archive(onProgress){
  let result=[],err;
  const zip=new Zip((e,chunk)=>{if(e)err=e;else result.push(chunk)});
  const add=(name,data)=>{const entry=new ZipPassThrough('Nhip-Doi/'+name);zip.add(entry);entry.push(data,true);if(err)throw err};
- const note='NHỊP ĐÔI · Bản ngoại tuyến\r\n\r\nGiải nén trước khi chạy. Cần trình duyệt Chrome hoặc Edge và Python 3.\r\nMở cửa sổ dòng lệnh ngay trong thư mục có index.html.\r\nWindows: py -m http.server 8098 --bind 127.0.0.1\r\nmacOS/Linux: python3 -m http.server 8098 --bind 127.0.0.1\r\nMở http://127.0.0.1:8098 trong trình duyệt. Giữ cửa sổ dòng lệnh mở, nhấn Ctrl+C khi xong.\r\nKhông cần khóa API, không tải mô hình bên ngoài. Dịch bằng mic và tệp chạy không cần mạng. Dùng bản web trực tuyến để gọi bằng mã phòng 6 số. Xem credits.html để biết nguồn và giấy phép.';
+ const note='NHỊP ĐÔI · Bản ngoại tuyến\r\n\r\nGiải nén trước khi chạy. Cần trình duyệt Chrome hoặc Edge và Python 3.\r\nMở cửa sổ dòng lệnh ngay trong thư mục có index.html.\r\nWindows: py -m http.server 8098 --bind 127.0.0.1\r\nmacOS/Linux: python3 -m http.server 8098 --bind 127.0.0.1\r\nMở http://127.0.0.1:8098 trong trình duyệt. Giữ cửa sổ dòng lệnh mở, nhấn Ctrl+C khi xong.\r\nKhông cần khóa API, không tải mô hình bên ngoài. Dịch bằng mic và tệp chạy không cần mạng. Cuộc gọi trực tiếp yêu cầu kết nối mạng giữa hai máy. Nếu cả hai đều dùng bản ngoại tuyến, hãy mở cùng cổng 8098. Xem credits.html để biết nguồn và giấy phép.';
  add('HUONG-DAN.txt',strToU8(note));
  for(let i=0;i<paths.length;i++){
    const url=paths[i],r=await fetch('./'+url);

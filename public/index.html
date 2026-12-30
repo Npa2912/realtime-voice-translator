@@ -4,29 +4,29 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#12142c">
-<title>Nhịp Đôi Live · Phiên dịch trực tiếp</title>
+<title>Nhịp Đôi · Phiên dịch trực tiếp</title>
 <link rel="icon" href="./mark.svg" type="image/svg+xml">
-<link rel="stylesheet" href="./app.css">
+<link rel="stylesheet" href="./app.css?v=3">
 </head>
 <body>
-<header><nav><a class="brand" href="./"><img src="mark.svg" width="36" height="36" alt="">Nhịp Đôi<span class="edition">Live</span></a>
+<header><nav><a class="brand" href="./"><img src="mark.svg" width="36" height="36" alt="">Nhịp Đôi</a>
 <div class="hlinks"><button id="download" class="plain"><i data-i="down"></i><span>Dùng ngoại tuyến</span></button><button id="help" class="plain"><i data-i="help"></i><span>Hướng dẫn</span></button></div></nav></header>
 <main>
 <div class="heading">
 <div><h1>Phiên dịch trực tiếp</h1><div class="note" id="intro">Nói liên tục và nghe bản dịch theo từng cụm.</div></div>
-<button id="call" class="accent"><i data-i="people"></i> Gọi hai người</button>
+<button id="call" class="accent"><i data-i="people"></i> Gọi nhóm</button>
 </div>
 <div class="grid">
 <div class="left">
 <section class="console">
  <div class="language">
-  <div class="lg"><span id="flagA" class="flag vi"></span><div><small>Bạn nói</small><div class="pickLang"><select id="from" aria-label="Bạn nói"><option value="vi">Tiếng Việt</option><option value="en">English</option></select><i data-i="chev"></i></div></div></div>
+  <div class="lg"><span id="flagA" class="flag vi"></span><div><small>Bạn nói</small><strong id="from">Tiếng Việt</strong></div></div>
   <button id="swap" class="circle swap" aria-label="Đổi chiều dịch" title="Đổi chiều dịch"><i data-i="swap"></i></button>
-  <div class="lg"><span id="flagB" class="flag en"></span><div><small id="receiver">Bạn nghe</small><div class="pickLang"><select id="to" aria-label="Bạn nghe"><option value="vi">Tiếng Việt</option><option value="en">English</option></select><i data-i="chev"></i></div></div></div>
+  <div class="lg"><span id="flagB" class="flag en"></span><div><small id="receiver">Bạn nghe</small><strong id="to">English</strong></div></div>
  </div>
  <div class="stage">
  <canvas id="wave" aria-hidden="true"></canvas>
- <video id="remote" autoplay muted playsinline hidden></video><video id="me" autoplay muted playsinline hidden></video>
+ <div id="gallery"></div><video id="remote" autoplay muted playsinline hidden></video><video id="me" autoplay muted playsinline hidden></video>
  <div id="status"><span id="phase">Sẵn sàng</span><span class="time" id="timer" hidden>00:00</span></div>
  <div class="current" id="current"></div>
  <div class="progress" hidden id="meter"><div id="bar"></div></div>
@@ -43,17 +43,11 @@
  <div class="below" id="hint">Hoặc <button id="file">chọn tệp âm thanh</button> trên máy</div>
  <input type="file" id="pick" accept="audio/*,.wav,.mp3,.m4a,.ogg,.webm" hidden>
 </section>
-<section class="preferences">
-<div class="voiceline"><div class="voicetitle"><i data-i="head"></i><div>Giọng đọc <span id="voiceLang"></span></div></div>
-<div class="voicepick" role="group" aria-label="Chọn giọng đọc">
-<button id="male" type="button" aria-pressed="true"><b>Nam</b><span id="man"></span></button>
-<button id="female" type="button" aria-pressed="false"><b>Nữ</b><span id="woman"></span></button>
-</div><button id="audition" type="button" title="Nghe thử giọng đang chọn" aria-label="Nghe thử giọng đang chọn"><i data-i="play"></i></button></div>
-<div class="settings">
- <div><label for="vol"><i data-i="vol"></i> Âm lượng</label><div class="slide"><input id="vol" type="range" min="0" max="100" value="90"><output id="amount">90%</output></div></div>
+<section class="settings">
+ <div><label for="vol"><i data-i="vol"></i> Giọng dịch</label><div class="slide"><input id="vol" type="range" min="0" max="100" value="90"><output id="amount">90%</output></div></div>
  <span class="divider"></span>
  <div><label for="speed"><i data-i="speed"></i>Tốc độ đọc</label><div class="select"><select id="speed"><option value="0.85">0,85×</option><option value="1" selected>1,0×</option><option value="1.15">1,15×</option><option value="1.3">1,3×</option></select><i data-i="chev"></i></div></div>
-</div></section>
+</section>
 </div>
 <section class="captions">
  <div class="ctitle"><h2><i data-i="cc"></i> Hội thoại</h2><div><button aria-label="Sao chép hội thoại" title="Sao chép hội thoại" id="copy" disabled><i data-i="copy"></i></button><button aria-label="Xóa hội thoại" title="Xóa hội thoại" id="clear" disabled><i data-i="trash"></i></button></div></div>
@@ -73,6 +67,6 @@
 </main>
 <dialog id="popup"><div class="modalTop"><h2 id="title"></h2><button class="plain" id="dismiss" aria-label="Đóng"><i data-i="x"></i></button></div><div id="panel"></div></dialog>
 <div id="toast" role="status" hidden></div>
-<script type="module" src="app.js?v=2"></script>
+<script type="module" src="app.js?v=4"></script>
 </body>
 </html>

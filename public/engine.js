@@ -1,4 +1,4 @@
-import {clean,safeCut,forTranslation,continuation} from './language.js?v=2';
+import {MicFilter,meaningful} from './mic.js?v=4';
 
 import {LatencyOptimisedTranslator,TranslatorBacking} from './lib/translator.js';
 const other=lg=>lg==='vi'?'en':'vi';
@@ -6,7 +6,36 @@ export const timeout=(promise,ms,message)=>new Promise((resolve,reject)=>{
  const timer=setTimeout(()=>reject(new Error(message)),ms);
  promise.then(resolve,reject).finally(()=>clearTimeout(timer));
 });
-import {readPack} from './loader.js';
+async function readPack(lang,progress){
+ const spec=(await (await fetch('./packs.json')).json())[lang];
+ const total=Object.values(spec).flat().reduce((a,b)=>a+b[1],0);
+ let cache=null,done=0;
+ try{cache=await caches.open('nhipdoi-packs-v1')}catch{}
+ const result={},queue=[];
+ for(const [kind,files] of Object.entries(spec)){
+   const array=result[kind]=[];let index=0;
+   for(const [file,size,hash] of files){
+     const position=index++;
+     queue.push(async()=>{
+       const url=new URL('./packs/'+file+'?rev='+hash.slice(0,10),location.href);
+       const saved=await cache?.match(url).catch(()=>null);
+       const res=saved||await fetch(url);
+       if(!res.ok) throw Error('Thiếu tệp '+file+' ('+res.status+')');
+       const data=await res.arrayBuffer();
+       const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',data))].map(x=>x.toString(16).padStart(2,'0')).join('');
+       if(digest!==hash || data.byteLength!==size) {
+         await cache?.delete(url);
+         throw Error('Gói ngôn ngữ tải chưa đủ. Hãy tải lại.');
+       }
+       if(!saved&&cache) try{await cache.put(url,new Response(data))}catch{}
+       array[position]=data;
+       done+=size;progress(done,total);
+     });
+   }
+ }
+ await Promise.all(Array.from({length:3},async()=>{while(queue.length)await queue.shift()()}));
+ return result;
+}
 class LocalMT extends TranslatorBacking{
  async loadModelRegistery(){return [{from:'vi',to:'en'},{from:'en',to:'vi'}]}
  async loadTranslationModel(){return this.data}
@@ -17,7 +46,6 @@ export class Player{
    this.worker=new Worker(new URL('./voice-worker.js',import.meta.url),{type:'module'});
    this.worker.onmessage=({data})=>{
      const item=this.pending.get(data.id);if(!item)return;
-     if(data.progress!=null){this.onprogress?.(data.progress);return}
      this.pending.delete(data.id);
      if(data.error)item.reject(Error(data.error));else item.resolve(data)
    };
@@ -27,8 +55,8 @@ export class Player{
    const id=++this.index;
    return timeout(new Promise((resolve,reject)=>{
      this.pending.set(id,{resolve,reject});
-     this.worker.postMessage({text,lang,rate,id,gender:this.gender?.(lang)})
-   }),120000,'Quá thời gian chuẩn bị giọng nói');
+     this.worker.postMessage({text,lang,rate,id})
+   }),25000,'Quá thời gian chuẩn bị giọng nói');
  }
  async say(text,lang,rate=181){
    const version=this.version;
@@ -110,14 +138,14 @@ export class Interpreter{
    r.on('result',m=>receive(m.result.text,true));
    r.on('error',m=>this.fail(m.error));
  }
- async translate(text,final=false){
-   const result=await this.translator.translate({from:this.lang,to:this.target,text:final?forTranslation(text,this.lang):forTranslation(text,this.lang).replace(/\?$/,''),html:false});
+ async translate(text){
+   const result=await this.translator.translate({from:this.lang,to:this.target,text:text[0].toUpperCase()+text.slice(1),html:false});
    return result.target.text.trim()
  }
- reset(){this.sentence={};this.spoken=[];this.before=[];this.since=0}
+ reset(){this.spoken=[];this.before=[];this.since=0}
  partial(text,last){
-   const all=clean(text,this.lang).trim().split(/\s+/).filter(Boolean);
-   if(!last&&!all.length){this.before=[];this.since=0;this.onPartial('');return}
+   const all=text.trim().split(/\s+/).filter(Boolean);
+   if(!last&&!all.length)return;
    let offset=boundary(this.spoken,all);
    const pending=all.slice(offset);
    const first=!this.spoken.length;
@@ -163,27 +191,13 @@ export class Interpreter{
        if(/(^| )(thousands|hundreds|millions|very|each|every|would|could|will|many|much|out|our|have|some|should|going to|next|last|off|has|not|at|by|into|east|west|young|old|special|new|other|united|such|these|those|different|important|good|best|more|most|very|both|little|several|local)$/i.test(tail))n=0;
      }
    }
-   if(n&&!last&&elapsed<3000)n=safeCut(pending,n,stable,this.lang);
-   if(n&&!last&&elapsed<2350){
-     const tail=pending.slice(0,n).join(' ');
-     if(this.lang==='vi'&&/(^| )(nhưng|các|hầu hết|tất cả|đang|rất|nhập khẩu vào|vào|từ|nhiều|sự|những|cần|có thể|là|đối với|trong khi|một số|một vài|tôi muốn|chúng ta muốn|được xem|cho biết|các sản phẩm)$/i.test(tail))n=0;
-     if(this.lang==='en'&&/(^| )(been|just|about|through|from|before|after|between|during|want|wants|want to|need|must|may|might|should|to stay|stay|east|west|north|south|african|asian|european|american|most|off|the|as|their|its|your|very|too|other|more|can|will|that|this|my|we|our|some|an|a|quite|is|are|do|does|don't|can't|of)$/i.test(tail))n=0;
-   }
-   if(n&&!last&&n===pending.length&&stable===n&&n<5&&elapsed<740)n=0;
    if(n){
-     const source=pending.slice(0,n).join(' ');
+     const source=meaningful(pending.slice(0,n).join(' '));
      this.spoken=all.slice(0,offset+n);this.since=0;
-     const epoch=this.epoch,context=this.sentence;
+     const epoch=this.epoch;
      this.serial=this.serial.then(async()=>{
-       if(this.closed||this.epoch!==epoch)return;
-       let target='';
-       if(context.source&&n<=7&&context.source.split(' ').length<=10&&this.queued<5){
-         const combined=await this.translate(context.source+' '+source,last);
-         target=continuation(context.target,combined);
-         if(target.split(' ').length>n*3+2)target='';
-       }
-       if(!target)target=await this.translate(source,last);
-       context.source=source;context.target=target;
+       if(!source||this.closed||this.epoch!==epoch)return;
+       const target=await this.translate(source);
        if(target&&!this.closed&&this.epoch===epoch)this.onChunk({source,target,lang:this.lang})
      }).catch(e=>this.fail(e.message||String(e)));
    }
@@ -199,11 +213,21 @@ export class Interpreter{
  mute(){++this.epoch;this.onPartial('');if(this.ready&&!this.closed)this.startRecognition()}
  close(){this.closed=true;this.ready=false;this.rec?.remove();this.vi?.terminate();this.model?.terminate();this.translator?.delete().catch(()=>{})}
 }
-export async function capture(ctx,source,onframe){
+export async function capture(ctx,source,onframe,reference=null){
  if(ctx.sampleRate!==16000)throw Error('Thiết bị không hỗ trợ âm thanh 16 kHz.');
- await ctx.audioWorklet.addModule(new URL('./capture.js',import.meta.url));
- const work=new AudioWorkletNode(ctx,'capture16',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:'explicit'});
- work.port.onmessage=({data})=>onframe(data);
- source.connect(work);work.connect(ctx.destination);
- return ()=>{work.port.onmessage=null;source.disconnect(work);work.disconnect()}
+ await ctx.audioWorklet.addModule(new URL('./capture.js?v=4',import.meta.url));
+ const work=new AudioWorkletNode(ctx,'capture16',{numberOfInputs:reference?2:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:'explicit'});
+ const mic=reference?new MicFilter():null;
+ let input=source;
+ if(mic){
+  input=ctx.createBiquadFilter();input.type='highpass';input.frequency.value=70;input.Q.value=-3;
+  source.connect(input);reference.connect(work,0,1)
+ }
+ work.port.onmessage=({data})=>onframe(mic?mic.process(data.frame,data.ref):data.frame);
+ input.connect(work);work.connect(ctx.destination);
+ return ()=>{
+  work.port.onmessage=null;
+  if(mic){reference.disconnect(work);source.disconnect(input)}
+  input.disconnect(work);work.disconnect()
+ }
 }
